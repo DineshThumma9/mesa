@@ -423,6 +423,20 @@ class NumpyAgentDataSet[A: Agent]:
     def _install_properties(self) -> None:
         """Install properties on the agent class for all attributes."""
         for attr in self._attributes:
+            # Allow sharing/reinstalling an accessor that NumpyAgentDataSet itself
+            # installed on a class in the MRO, but refuse to clobber any class
+            # attribute, property, or descriptor not installed by NumpyAgentDataSet.
+            if any(
+                attr in cls.__dict__
+                and (cls, attr) not in NumpyAgentDataSet._accessor_users
+                for cls in self.agent_type.__mro__
+            ):
+                raise ValueError(
+                    f"Cannot track '{attr}' on {self.agent_type.__name__}: "
+                    "conflicts with an existing class attribute or property."
+                )
+
+        for attr in self._attributes:
             setattr(self.agent_type, attr, property(*self._make_getter_setter(attr)))
             NumpyAgentDataSet._accessor_users[(self.agent_type, attr)] += 1
 

@@ -758,6 +758,55 @@ def test_numpy_agent_dataset_unpickle_reinstalls_accessors():
     assert sorted(restored.data_registry["test"].data[:, 0].tolist()) == [4.0, 7.0]
 
 
+def test_numpy_agent_dataset_rejects_existing_class_attributes():
+    """Tracking an existing class attribute or property raises without mutating the class."""
+
+    class BaseForager(Agent):
+        @property
+        def energy(self):
+            return 42
+
+    class SubForager(BaseForager):
+        default_speed = 1.0
+
+    original_energy = BaseForager.energy
+
+    with pytest.raises(ValueError, match="conflicts with an existing class attribute"):
+        NumpyAgentDataSet("test", BaseForager, fields=["wealth", "energy"])
+
+    # Failing on the second field must leave the class and accessor count untouched.
+    assert BaseForager.energy is original_energy
+    assert not hasattr(BaseForager, "wealth")
+    assert (BaseForager, "wealth") not in NumpyAgentDataSet._accessor_users
+
+    with pytest.raises(ValueError, match="conflicts with an existing class attribute"):
+        NumpyAgentDataSet("test_sub", SubForager, fields=["energy"])
+
+    with pytest.raises(ValueError, match="conflicts with an existing class attribute"):
+        NumpyAgentDataSet("test_attr", SubForager, fields=["default_speed"])
+
+    with pytest.raises(ValueError, match="conflicts with an existing class attribute"):
+        NumpyAgentDataSet("test_base", SubForager, fields=["random"])
+
+    assert BaseForager.energy is original_energy
+    assert SubForager.default_speed == 1.0
+
+    # Tracking a parent class must not bypass the check for a subclass override.
+    ds_parent = NumpyAgentDataSet("test_parent", BaseForager, fields=["wealth"])
+    try:
+        class OverridingForager(BaseForager):
+            @property
+            def wealth(self):
+                return 99
+
+        original_wealth = OverridingForager.wealth
+        with pytest.raises(ValueError, match="conflicts with an existing class attribute"):
+            NumpyAgentDataSet("test_override", OverridingForager, fields=["wealth"])
+        assert OverridingForager.wealth is original_wealth
+    finally:
+        ds_parent.close()
+
+
 def test_model_dataset():
     """Test ModelDataSet."""
 
